@@ -1,0 +1,243 @@
+/* ============================================================
+   三国·烽烟 联机版 — 样式
+   ============================================================ */
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: 100%; height: 100%; overflow: hidden; font-family: "Microsoft YaHei", "PingFang SC", sans-serif; background: #0c1524; color: #eef2f7; }
+
+#game-container { position: fixed; inset: 0; }
+#game-container canvas { display: block; }
+
+.screen { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 10; background: radial-gradient(ellipse at 50% 20%, #1b2f4a 0%, #0c1524 70%); }
+.hidden { display: none !important; }
+
+.glass {
+  background: rgba(20, 32, 52, 0.72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  border-radius: 18px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+}
+
+/* ---------- 按钮 / 输入 ---------- */
+.btn {
+  padding: 8px 18px; border: 1px solid rgba(255,255,255,0.18); border-radius: 10px;
+  background: rgba(255,255,255,0.08); color: #eef2f7; cursor: pointer; font-size: 14px;
+  transition: all .15s; white-space: nowrap;
+}
+.btn:hover { background: rgba(255,255,255,0.18); }
+.btn.active { background: linear-gradient(135deg, #c8a24a, #a8792f); border-color: #e0c878; color: #1a1405; font-weight: 600; }
+.btn.primary { background: linear-gradient(135deg, #c8a24a, #a8792f); border-color: #e0c878; color: #1a1405; font-weight: 600; }
+.btn.primary:hover { filter: brightness(1.12); }
+.btn.danger { background: rgba(200,60,50,0.7); }
+.btn.sm { padding: 4px 10px; font-size: 12px; }
+.btn:disabled { opacity: .45; cursor: not-allowed; }
+
+input, select {
+  padding: 8px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(10,18,30,0.7); color: #eef2f7; font-size: 14px; outline: none;
+}
+input:focus, select:focus { border-color: #c8a24a; }
+select option { background: #182640; }
+
+/* ---------- 大厅 ---------- */
+.lobby-title { text-align: center; margin-bottom: 26px; }
+.lobby-title h1 { font-size: 46px; letter-spacing: 10px; color: #e8c876; text-shadow: 0 4px 20px rgba(200,162,74,0.5); }
+.lobby-title .sub { color: #9fb0c4; margin-top: 8px; font-size: 15px; letter-spacing: 2px; }
+
+.lobby-body { width: min(980px, 94vw); }
+.lobby-box { display: flex; gap: 18px; padding: 22px; }
+.lb-left { flex: 1.2; display: flex; flex-direction: column; gap: 16px; }
+.lb-right { flex: 1; min-width: 280px; }
+.lb-sec h3 { font-size: 15px; color: #c8d6ea; margin-bottom: 8px; }
+.row { display: flex; gap: 8px; }
+.row input { flex: 1; min-width: 0; }
+.row select { width: 84px; }
+
+.room-list { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.room-item {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  padding: 8px 12px; border-radius: 10px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08);
+}
+.room-item .ri-name { font-weight: 600; }
+.room-item .ri-meta { color: #9fb0c4; font-size: 12px; }
+.room-item button { padding: 4px 12px; }
+.room-empty { color: #8aa0b8; font-size: 13px; padding: 10px 4px; }
+
+.room-detail { display: flex; flex-direction: column; gap: 6px; }
+.rd-player {
+  display: flex; align-items: center; gap: 10px; padding: 8px 12px;
+  border-radius: 10px; background: rgba(255,255,255,0.05);
+}
+.rd-color { width: 14px; height: 14px; border-radius: 50%; flex: none; }
+.rd-name { flex: 1; }
+.rd-tag { font-size: 11px; color: #9fb0c4; }
+.rd-actions { display: flex; gap: 8px; margin-top: 12px; }
+.empty { color: #8aa0b8; font-size: 13px; }
+
+.lobby-tip { margin-top: 18px; text-align: center; color: #8aa0b8; font-size: 13px; line-height: 1.9; }
+.lobby-tip b { color: #c8d6ea; }
+
+/* ---------- HUD ---------- */
+#hud { position: fixed; inset: 0; z-index: 5; pointer-events: none; }
+#hud > * { pointer-events: auto; }
+
+.hud-top {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 18px; padding: 8px 18px; font-size: 14px;
+  max-width: 94vw; flex-wrap: wrap; justify-content: center;
+}
+.hud-res { display: flex; gap: 14px; align-items: center; }
+.hud-res b { color: #ffd76a; font-size: 15px; }
+.hud-res .sep { color: #466; }
+.hud-players { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.hp-chip { display: flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; background: rgba(255,255,255,0.07); font-size: 12px; }
+.hp-chip .dot { width: 9px; height: 9px; border-radius: 50%; }
+.hp-chip.dead { opacity: .4; text-decoration: line-through; }
+
+/* ---------- 选择面板 ---------- */
+#sel-panel {
+  position: absolute; left: 12px; bottom: 192px; width: 330px; max-height: 40vh;
+  padding: 12px; overflow-y: auto; font-size: 13px;
+}
+.sp-title { font-weight: 600; margin-bottom: 8px; color: #e8c876; }
+.sp-info { color: #c8d6ea; margin-bottom: 8px; line-height: 1.6; }
+.sp-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.sp-btns .btn { flex: 1 1 45%; }
+
+/* ---------- 建造面板 ---------- */
+#build-panel {
+  position: absolute; right: 12px; bottom: 12px; width: 300px; padding: 12px;
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+}
+.bp-item {
+  display: flex; flex-direction: column; gap: 4px; padding: 10px; border-radius: 12px;
+  background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.09); cursor: pointer; font-size: 12px;
+  transition: all .12s;
+}
+.bp-item:hover { background: rgba(255,255,255,0.12); border-color: #c8a24a; }
+.bp-item .bp-name { font-weight: 600; font-size: 13px; }
+.bp-item .bp-cost { color: #9fb0c4; }
+.bp-item.locked { opacity: .5; cursor: not-allowed; }
+.bp-cancel { grid-column: 1 / -1; }
+
+/* ---------- 英雄技能栏 ---------- */
+#skill-panel {
+  position: absolute; right: 12px; bottom: 150px; width: 300px; padding: 10px 12px; font-size: 12px;
+}
+.sk-hero { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.sk-name { font-weight: 600; color: #e8c876; white-space: nowrap; }
+.sk-mpbar { flex: 1; height: 8px; border-radius: 4px; background: rgba(0,0,0,0.45); overflow: hidden; }
+.sk-mpbar i { display: block; height: 100%; background: linear-gradient(90deg, #4aa8ff, #7fdcff); transition: width .1s; }
+.sk-mptxt { color: #9fb0c4; white-space: nowrap; }
+.sk-btns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.sk-btn {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 8px 4px; border-radius: 12px; background: rgba(255,255,255,0.07);
+  border: 1px solid rgba(255,255,255,0.1); cursor: pointer; font-size: 11px; color: #c8d6ea;
+  transition: all .12s; text-align: center;
+}
+.sk-btn:hover { background: rgba(255,255,255,0.14); }
+.sk-btn .sk-ico { font-size: 18px; line-height: 1; }
+.sk-btn small { color: #9fb0c4; }
+.sk-btn .sk-cd {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: rgba(10,20,30,0.72); border-radius: 12px; font-weight: 700; color: #fff; font-size: 16px;
+}
+.sk-btn.disabled { opacity: .45; cursor: not-allowed; }
+
+/* ---------- 操作提示 ---------- */
+#hint-panel { position: absolute; left: 12px; top: 12px; width: 200px; padding: 12px 14px; font-size: 12px; line-height: 1.9; }
+.hint-title { font-weight: 600; font-size: 13px; color: #e8c876; margin-bottom: 6px; }
+.hint-line b { color: #ffd76a; }
+
+/* ---------- 小地图 ---------- */
+#minimap-wrap { position: absolute; left: 12px; bottom: 12px; padding: 6px; }
+#minimap { display: block; border-radius: 10px; cursor: crosshair; background: #14263f; }
+
+/* ---------- 聊天 ---------- */
+#chat { position: absolute; right: 12px; top: 12px; width: 320px; display: flex; flex-direction: column; }
+#chat-head {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  padding: 8px 12px; cursor: pointer; font-size: 13px; color: #c8d6ea;
+  border-bottom: 1px solid rgba(255,255,255,0.08); border-radius: 18px;
+}
+#chat.collapsed #chat-head { border-bottom: none; }
+#chat-body { padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+#chat.collapsed #chat-body { display: none; }
+#chat-log { height: 150px; overflow-y: auto; font-size: 12px; line-height: 1.7; }
+#chat-log .sys { color: #ffd76a; }
+#chat-log .who { color: #7fb2ff; }
+#chat input { width: 100%; font-size: 13px; }
+
+/* ---------- 消息浮层 ---------- */
+#msg-toast { position: absolute; top: 76px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.toast {
+  padding: 6px 16px; border-radius: 999px; background: rgba(10,18,30,0.85); border: 1px solid rgba(255,255,255,0.15);
+  font-size: 13px; animation: toastIn .3s ease;
+}
+@keyframes toastIn { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+
+/* ---------- 结算 ---------- */
+#gameover-overlay {
+  position: absolute; inset: 0; background: rgba(5,10,20,0.75); display: flex; align-items: center; justify-content: center;
+}
+.go-box { text-align: center; padding: 40px 56px; }
+.go-box h2 { font-size: 40px; letter-spacing: 6px; margin-bottom: 16px; }
+.go-box h2.win { color: #ffd76a; text-shadow: 0 0 30px rgba(255,215,106,0.6); }
+.go-box h2.lose { color: #d86a6a; }
+.go-box .go-desc { color: #c8d6ea; margin-bottom: 26px; }
+
+/* ---------- 滚动条 ---------- */
+::-webkit-scrollbar { width: 8px; }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.18); border-radius: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* ---------- AI 托管 ---------- */
+.ai-toggle {
+  pointer-events: auto;
+  width: 34px; height: 34px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.08); color: #ffd76a; font-size: 17px; cursor: pointer;
+  transition: all .2s;
+}
+.ai-toggle:hover { background: rgba(255,255,255,0.2); }
+.ai-toggle.on { background: linear-gradient(135deg, #c8a24a, #a8792f); border-color: #e0c878; color: #1a1405; }
+
+#ai-panel {
+  position: fixed; top: 66px; right: 14px; width: 360px; max-width: 92vw;
+  padding: 12px 14px; font-size: 13px; z-index: 50;
+}
+.ai-head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; color: #e8c876; margin-bottom: 10px; }
+.ai-body { display: flex; flex-direction: column; gap: 8px; }
+.ai-row { display: flex; align-items: center; gap: 8px; }
+.ai-row label { flex: 0 0 74px; color: #c8d6ea; text-align: right; }
+.ai-row input, .ai-row select {
+  flex: 1; min-width: 0; padding: 5px 8px; border-radius: 8px; font-size: 12px;
+  border: 1px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.07); color: #eef3fb; outline: none;
+}
+.ai-row textarea {
+  flex: 1; min-width: 0; padding: 6px 8px; border-radius: 8px; font-size: 12px; resize: vertical;
+  border: 1px solid rgba(255,255,255,0.18); background: rgba(255,255,255,0.07); color: #eef3fb; outline: none; line-height: 1.5;
+}
+.ai-row input::placeholder, .ai-row textarea::placeholder { color: rgba(255,255,255,0.35); }
+.ai-row input:focus, .ai-row select:focus, .ai-row textarea:focus { border-color: #c8a24a; }
+.ai-status { justify-content: flex-end; gap: 6px; margin-top: 2px; }
+.ai-status span { color: #8aa0bd; margin-right: auto; font-size: 12px; }
+.ai-status span.on { color: #58c95f; }
+.ai-status span.err { color: #d86a6a; }
+.ai-tip { color: #7a8aa5; font-size: 11px; line-height: 1.5; }
+
+/* AI 指挥命令列表（对局内） */
+#ai-cmd-panel {
+  position: fixed; top: 66px; right: 14px; width: 340px; max-width: 92vw;
+  padding: 12px 14px; font-size: 13px; z-index: 50; max-height: 70vh;
+  display: flex; flex-direction: column;
+}
+.ai-cmd-status { color: #8aa0bd; font-size: 12px; }
+.ai-cmd-status.on { color: #58c95f; }
+.ai-cmd-status.err { color: #d86a6a; }
+.ai-cmd-list { margin-top: 6px; overflow-y: auto; max-height: 50vh; display: flex; flex-direction: column; gap: 3px; }
+.ai-cmd-empty { color: #6a7a95; font-size: 12px; padding: 8px 0; text-align: center; }
+.ai-cmd-item { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 8px; background: rgba(255,255,255,0.05); font-size: 12px; }
+.ai-cmd-time { color: #6a7a95; flex: 0 0 auto; white-space: nowrap; font-size: 11px; }
+.ai-cmd-text { color: #eef3fb; }

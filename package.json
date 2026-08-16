@@ -1,0 +1,13 @@
+{
+  "name": "sanguo-fengyan-online",
+  "productName": "三国·烽烟 联机版",
+  "version": "1.0.0",
+  "description": "3D 多人联机 RTS 基地争霸（Node.js 权威服务器 + Three.js 客户端）",
+  "main": "server/server.js",
+  "scripts": {
+    "start": "node server/server.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

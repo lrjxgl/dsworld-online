@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Dsworld Online</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="game-container"></div>
+
+<!-- ================= 大厅 ================= -->
+<div id="lobby-screen" class="screen">
+  <div class="lobby-title">
+    <h1>Dsworld Online</h1>
+    <p class="sub">3D 多人联机 RTS 基地争霸</p>
+  </div>
+  <div class="lobby-body">
+    <div class="lobby-box glass">
+      <div class="lb-left">
+        <div class="lb-sec">
+          <h3>👤 玩家</h3>
+          <div class="row">
+            <input id="inp-name" placeholder="输入你的名字" maxlength="12">
+            <button id="btn-login" class="btn">确定</button>
+            <button id="btn-ai-lobby" class="btn" title="AI 托管设置">🤖</button>
+          </div>
+        </div>
+        <div class="lb-sec">
+          <h3>🏠 创建房间</h3>
+          <div class="row">
+            <input id="inp-room-name" placeholder="房间名称" maxlength="12">
+            <select id="sel-max">
+              <option value="2">2 人</option>
+              <option value="4">4 人</option>
+              <option value="8" selected>8 人</option>
+              <option value="16">16 人</option>
+              <option value="32">32 人</option>
+            </select>
+            <select id="sel-ptype">
+              <option value="all">全部皆可</option>
+              <option value="manual">仅限手动</option>
+              <option value="ai">仅限AI</option>
+            </select>
+            <button id="btn-create" class="btn primary">创建</button>
+          </div>
+        </div>
+        <div class="lb-sec">
+          <h3>📜 房间列表</h3>
+          <div id="room-list" class="room-list"></div>
+        </div>
+      </div>
+      <div class="lb-right">
+        <h3>🚩 房间内</h3>
+        <div id="room-detail" class="room-detail">
+          <p class="empty">加入房间后此处显示玩家列表</p>
+        </div>
+      </div>
+    </div>
+    <div class="lobby-tip">
+      玩法：各自建基地、采资源、产兵，摧毁所有敌人的主城即为胜利。<br>
+      <b>WASD</b> 平移 · <b>滚轮</b> 缩放 · <b>左键</b> 选择/框选 · <b>右键</b> 移动/攻击/采集/修理 · <b>B</b> 建造面板 · <b>Esc</b> 取消
+    </div>
+  </div>
+</div>
+
+<!-- ================= 对局 HUD ================= -->
+<div id="hud" class="hidden">
+  <div class="hud-top glass">
+    <div class="hud-res">
+      <span>💰 <b id="res-gold">0</b></span>
+      <span>🌾 <b id="res-food">0</b></span>
+      <span>🪵 <b id="res-wood">0</b></span>
+      <span class="sep">|</span>
+      <span>👨‍🌾 <b id="res-farm">0</b>/<b id="res-farm-cap">0</b></span>
+      <span>⚔️ <b id="res-army">0</b>/<b id="res-army-cap">0</b></span>
+    </div>
+    <div class="hud-players" id="hud-players"></div>
+    <button id="btn-ai-toggle" class="ai-toggle" title="AI 托管设置">🤖</button>
+  </div>
+
+  <div id="hint-panel" class="glass">
+    <div class="hint-title">🎮 操作提示</div>
+    <div class="hint-line"><b>WASD</b> 平移地图</div>
+    <div class="hint-line"><b>滚轮</b> 缩放镜头</div>
+    <div class="hint-line"><b>左键</b> 选择 / 框选</div>
+    <div class="hint-line"><b>右键</b> 移动 / 攻击 / 采集 / 修理</div>
+    <div class="hint-line"><b>B</b> 建造面板</div>
+    <div class="hint-line"><b>Esc</b> 取消</div>
+    <div class="hint-line"><b>Ctrl+Z</b> 血条</div>
+    <div class="hint-line"><b>Shift+H</b> 主城 · <b>Shift+1</b> 英雄</div>
+    <div class="hint-line"><b>Shift+F</b> 野外农民 · <b>Shift+B</b> 野外士兵</div>
+  </div>
+
+  <div id="sel-panel" class="glass hidden"></div>
+  <div id="build-panel" class="glass hidden"></div>
+  <div id="skill-panel" class="glass hidden"></div>
+
+  <div id="minimap-wrap" class="glass">
+    <canvas id="minimap" width="160" height="160"></canvas>
+  </div>
+
+  <div id="chat" class="glass collapsed">
+    <div id="chat-head">
+      <span>💬 聊天</span>
+      <button id="chat-toggle" class="btn sm">展开</button>
+    </div>
+    <div id="chat-body">
+      <div id="chat-log"></div>
+      <input id="chat-input" placeholder="回车发送消息" maxlength="120">
+    </div>
+  </div>
+
+  <div id="msg-toast"></div>
+  <div id="gameover-overlay" class="hidden"></div>
+</div>
+
+<!-- AI 托管设置面板（大厅） -->
+<div id="ai-panel" class="glass hidden">
+  <div class="ai-head">
+    <span>🤖 AI 托管设置</span>
+    <button id="ai-close" class="btn sm">✕</button>
+  </div>
+  <div class="ai-body">
+    <div class="ai-row">
+      <label>服务商</label>
+      <select id="ai-provider">
+        <option value="deepseek">DeepSeek</option>
+        <option value="glm">智谱 GLM</option>
+        <option value="qwen">通义千问 Qwen</option>
+        <option value="custom">自定义 OpenAI 接口</option>
+      </select>
+    </div>
+    <div class="ai-row">
+      <label>API Key</label>
+      <input id="ai-key" type="password" placeholder="填写你的 API Key（仅保存在本机）" autocomplete="off">
+    </div>
+    <div class="ai-row">
+      <label>接口地址</label>
+      <input id="ai-base" placeholder="https://api.deepseek.com/v1">
+    </div>
+    <div class="ai-row">
+      <label>模型名</label>
+      <input id="ai-model" placeholder="deepseek-chat">
+    </div>
+    <div class="ai-row">
+      <label>游戏策略</label>
+      <textarea id="ai-strategy" rows="4" placeholder="用自然语言描述你的打法策略，AI 将严格遵守"></textarea>
+    </div>
+    <div class="ai-row ai-status">
+      <span id="ai-status-text">未开启</span>
+      <button id="ai-save" class="btn primary">保存设置</button>
+      <button id="ai-toggle" class="btn">开启托管</button>
+    </div>
+    <div class="ai-tip">API Key 只保存在你的浏览器本地，AI 托管时由大模型替你下指令。</div>
+  </div>
+</div>
+
+<!-- AI 指挥命令列表（对局内） -->
+<div id="ai-cmd-panel" class="glass hidden">
+  <div class="ai-head">
+    <span>🤖 AI 指挥命令</span>
+    <button id="ai-cmd-close" class="btn sm">✕</button>
+  </div>
+  <div class="ai-body">
+    <div id="ai-cmd-status" class="ai-cmd-status">未开启</div>
+    <div id="ai-cmd-list" class="ai-cmd-list"></div>
+  </div>
+</div>
+
+<script src="js/three-web.js"></script>
+<script src="js/gamedata.js"></script>
+<script src="js/models.js"></script>
+<script src="js/models_loader.js"></script>
+<script src="js/net.js"></script>
+<script src="js/renderer.js"></script>
+<script src="js/game.js"></script>
+<script src="js/input.js"></script>
+<script src="js/online_ai.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
