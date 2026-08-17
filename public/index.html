@@ -24,6 +24,7 @@
             <input id="inp-name" placeholder="输入你的名字" maxlength="12">
             <button id="btn-login" class="btn">确定</button>
             <button id="btn-ai-lobby" class="btn" title="AI 托管设置">🤖</button>
+            <button id="btn-ai-host" class="ai-host-btn" title="AI 托管 开/关">🤖 AI托管</button>
           </div>
         </div>
         <div class="lb-sec">
@@ -142,6 +143,10 @@
     <div class="ai-row">
       <label>模型名</label>
       <input id="ai-model" placeholder="deepseek-chat">
+    </div>
+    <div class="ai-row">
+      <label>温度</label>
+      <input id="ai-temp" type="number" min="0" max="2" step="0.1" value="0.2" placeholder="0~2，越高越有创造性">
     </div>
     <div class="ai-row">
       <label>游戏策略</label>

@@ -42,13 +42,17 @@ Simulation.prototype = {
   emit: function (ev) { this.events.push(ev); },
   addEntity: function (e) {
     e.rev = ++this.maxRev;
+    if (e.kind === 'building') this._pfGrid = null;   // 建筑变化 → 寻路网格失效，下次用时重建
     this.entities[e.id] = e;
     return e;
   },
   removeEntity: function (id) {
     var e = this.entities[id];
     if (!e) return;
-    if (e.kind === 'building' && e.type === 'townhall' && this._baseCache) delete this._baseCache[e.owner];
+    if (e.kind === 'building') {
+      this._pfGrid = null;   // 建筑变化 → 寻路网格失效
+      if (e.type === 'townhall' && this._baseCache) delete this._baseCache[e.owner];
+    }
     delete this.entities[id];
     e.rev = ++this.maxRev;
     this.removed.push(id);
@@ -450,20 +454,50 @@ Simulation.prototype = {
   _moveToward: function (u, tx, tz, speed, dt, stopDist) {
     stopDist = stopDist || 0.4;
     var dx = tx - u.x, dz = tz - u.z, d = Math.hypot(dx, dz);
-    if (d <= stopDist) { u.state = 'idle'; return true; }
+    if (d <= stopDist) { this._clearPf(u); u.state = 'idle'; return true; }
     var step = speed * dt;
     if (step >= d) {
       u.x = tx; u.z = tz;
       u.rotY = Math.atan2(dx, dz);
+      this._clearPf(u);
       u.state = 'idle';
       return true;
     }
     var nx = u.x + dx / d * step, nz = u.z + dz / d * step;
     u.rotY = Math.atan2(dx, dz);
     if (this._tryMove(u, nx, nz)) return false;
-    // 被建筑等挡住：若已贴近目标（如卸货点建筑边缘）则视为到达，避免永远交付不了
-    if (d <= stopDist + 5) { u.state = 'idle'; return true; }
-    // 正面被障碍物挡住 → 沿垂直方向滑动绕行（自动寻找新路径）
+
+    // 直线被挡（撞到建筑等）→ 用网格寻路绕行，避免原地滑蹭/卡死
+    if (!u.pfPath || u.pfGoalX !== tx || u.pfGoalZ !== tz) {
+      // 目标变化立即重算；相同目标被反复卡住时按 0.5s 冷却重算，避免对移动中的追击目标频繁寻路
+      if (u.pfGoalX !== tx || u.pfGoalZ !== tz || u.pfCd <= 0) {
+        this._pfRoute(u, tx, tz);
+        u.pfCd = 10;
+      }
+    }
+    if (u.pfPath && u.pfIdx < u.pfPath.length) {
+      var wp = u.pfPath[u.pfIdx], tries = 0;
+      // 跳过被新建筑挡住/已不可达的路径点
+      while (wp && this._blocked(wp.x, wp.z, u)) { u.pfIdx++; wp = u.pfPath[u.pfIdx]; if (++tries > 4) break; }
+      if (wp) {
+        var wdx = wp.x - u.x, wdz = wp.z - u.z, wd = Math.hypot(wdx, wdz);
+        if (wd > 0.05) {
+          var wstep = Math.min(step, wd);
+          u.rotY = Math.atan2(wdx, wdz);
+          if (this._tryMove(u, u.x + wdx / wd * wstep, u.z + wdz / wd * wstep)) {
+            if (wd <= step * 1.5) u.pfIdx++;
+            return false;
+          }
+        }
+        // 路径点本身被挡 → 路径失效，重算
+        this._clearPf(u);
+        this._pfRoute(u, tx, tz);
+        return false;
+      }
+      this._clearPf(u);
+    }
+
+    // 兜底：无有效路径时保留原滑动绕行逻辑
     var px = -dz / d, pz = dx / d;
     if (this._tryMove(u, u.x + px * step, u.z + pz * step)) return false;
     if (this._tryMove(u, u.x - px * step, u.z - pz * step)) return false;
@@ -472,6 +506,185 @@ Simulation.prototype = {
     if (this._tryMove(u, u.x + dx / d * step * 0.5 - px * step, u.z + dz / d * step * 0.5 - pz * step)) return false;
     // 实在走不动：保持原地但继续尝试（不把“到达”误报给调用方）
     return false;
+  },
+
+  /* ---------- 网格寻路（绕开建筑，防卡死/原地滑蹭） ---------- */
+  // 寻路网格边长（米）；越小路径越细但越费计算
+  _pfCell: 2.5,
+  _pfGrid: null,      // 缓存网格
+  _pfBudget: 16,      // 每 tick 寻路次数预算
+  // 清空单位寻路状态
+  _clearPf: function (u) {
+    u.pfPath = null;
+    u.pfIdx = 0;
+    u.pfGoalX = null; u.pfGoalZ = null;
+    u.pfCd = 0;
+  },
+  // 为当前被卡单位计算到目标点的绕行路径（失败则保持无路径，退回滑动）
+  _pfRoute: function (u, tx, tz) {
+    if (this._pfBudget <= 0) return;   // 本 tick 寻路预算耗尽 → 退回滑动绕行，下 tick 再寻路
+    this._pfBudget--;
+    this._clearPf(u);
+    var path = this._pfFind(u.x, u.z, tx, tz);
+    if (path && path.length) {
+      u.pfPath = this._pfSmooth(u, path);
+      u.pfIdx = 0;
+      u.pfGoalX = tx; u.pfGoalZ = tz;
+    }
+  },
+  // 构建建筑占据网格（懒构建 + 缓存；建筑增删时由 addEntity/removeEntity 置空）
+  _buildGrid: function () {
+    var cell = this._pfCell, M = this.mapSize;
+    var w = Math.ceil((M * 2) / cell) + 2, h = w;
+    var ox = -M - cell, oz = -M - cell;   // 外扩一格，地图边缘天然成为障碍
+    var blocked = new Uint8Array(w * h);
+    var self = this;
+    var pad = 0.7;   // 碰撞半径膨胀，防止贴墙卡死
+    Object.keys(this.entities).forEach(function (id) {
+      var e = self.entities[id];
+      if (!e || e.kind !== 'building') return;
+      var def = GAME.BUILDINGS[e.type];
+      if (!def) return;
+      var r = def.rect ? Math.max(def.hitW, def.hitD) / 2 + pad
+                       : (def.hitR !== undefined ? def.hitR : def.foot) + pad;
+      var cx = Math.floor((e.x - ox) / cell), cz = Math.floor((e.z - oz) / cell);
+      var rad = Math.ceil(r / cell);
+      for (var gx = cx - rad; gx <= cx + rad; gx++) {
+        for (var gz = cz - rad; gz <= cz + rad; gz++) {
+          if (gx < 0 || gx >= w || gz < 0 || gz >= h) continue;
+          var wx = ox + (gx + 0.5) * cell, wz = oz + (gz + 0.5) * cell;
+          if (self._blocked(wx, wz)) blocked[gz * w + gx] = 1;   // 与真实碰撞口径一致
+        }
+      }
+    });
+    this._pfGrid = { w: w, h: h, ox: ox, oz: oz, cell: cell, blocked: blocked };
+  },
+  // 目标格子被建筑占据时，找最近的可行格子
+  _pfNearestFree: function (gx, gz, g) {
+    var w = g.w, h = g.h, best = null, bd = 1e9;
+    for (var r = 1; r <= 8 && !best; r++) {
+      for (var dx = -r; dx <= r && !best; dx++) {
+        for (var dz = -r; dz <= r; dz++) {
+          if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+          var x = gx + dx, z = gz + dz;
+          if (x < 0 || x >= w || z < 0 || z >= h || g.blocked[z * w + x]) continue;
+          var d = dx * dx + dz * dz;
+          if (d < bd) { bd = d; best = { x: x, z: z }; }
+        }
+      }
+    }
+    return best;
+  },
+  // A* 寻路：返回世界坐标路径点数组（不含起点），失败返回 null
+  _pfFind: function (ux, uz, tx, tz) {
+    if (!this._pfGrid) this._buildGrid();
+    var g = this._pfGrid, w = g.w, h = g.h, cell = g.cell, blocked = g.blocked;
+    var sx = Math.floor((ux - g.ox) / cell), sz = Math.floor((uz - g.oz) / cell);
+    var gx = Math.floor((tx - g.ox) / cell), gz = Math.floor((tz - g.oz) / cell);
+    sx = Math.max(0, Math.min(w - 1, sx)); sz = Math.max(0, Math.min(h - 1, sz));
+    gx = Math.max(0, Math.min(w - 1, gx)); gz = Math.max(0, Math.min(h - 1, gz));
+    var start = sz * w + sx, goal = gz * w + gx;
+    if (blocked[start]) return null;
+    if (blocked[goal]) {
+      var near = this._pfNearestFree(gx, gz, g);
+      if (!near) return null;
+      goal = near.z * w + near.x;
+    }
+    if (start === goal) return [];
+    var size = w * h, INF = 1e9;
+    // 复用暂存缓冲，避免每次 A* 重复分配大数组造成 GC 压力（网格尺寸随地图固定）
+    if (!this._pfBuf || this._pfBufSize !== size) {
+      this._pfBuf = { gScore: new Float64Array(size), parent: new Int32Array(size), closed: new Uint8Array(size) };
+      this._pfBufSize = size;
+    }
+    var gScore = this._pfBuf.gScore, parent = this._pfBuf.parent, closed = this._pfBuf.closed;
+    gScore.fill(INF); parent.fill(-1); closed.fill(0);
+    // 二叉最小堆
+    var heap = [];
+    var push = function (v) {
+      heap.push(v);
+      var i = heap.length - 1;
+      while (i > 0) {
+        var p = (i - 1) >> 1;
+        if (heap[p].f <= v.f) break;
+        heap[i] = heap[p]; i = p;
+      }
+      heap[i] = v;
+    };
+    var pop = function () {
+      if (!heap.length) return null;
+      var top = heap[0], last = heap.pop();
+      if (heap.length) {
+        var i = 0, n = heap.length;
+        for (;;) {
+          var l = i * 2 + 1, r = l + 1, m = i;
+          if (l < n && heap[l].f < heap[m].f) m = l;
+          if (r < n && heap[r].f < heap[m].f) m = r;
+          if (m === i) break;
+          heap[i] = heap[m]; i = m;
+        }
+        heap[i] = last;
+      }
+      return top;
+    };
+    gScore[start] = 0;
+    push({ i: start, f: Math.abs(sx - gx) + Math.abs(sz - gz) });
+    var dirs = [[1,0],[0,1],[-1,0],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+    var costs = [1,1,1,1,1.4142,1.4142,1.4142,1.4142];
+    var exp = 0, maxExp = 9000;
+    while (heap.length && exp < maxExp) {
+      var cur = pop();
+      if (!cur) break;
+      exp++;
+      var ci = cur.i, cg = gScore[ci];
+      if (closed[ci]) continue;   // 丢弃堆中残留的过期条目
+      closed[ci] = 1;
+      if (ci === goal) {
+        var path = [], n = ci;
+        while (n !== start && n !== -1) { path.push(n); n = parent[n]; }
+        path.reverse();
+        return path.map(function (idx) {
+          var x = idx % w, z = (idx / w) | 0;
+          return { x: g.ox + (x + 0.5) * cell, z: g.oz + (z + 0.5) * cell };
+        });
+      }
+      var cx = ci % w, cz = (ci / w) | 0;
+      for (var d = 0; d < 8; d++) {
+        var nx = cx + dirs[d][0], nz = cz + dirs[d][1];
+        if (nx < 0 || nx >= w || nz < 0 || nz >= h) continue;
+        var ni = nz * w + nx;
+        if (blocked[ni]) continue;
+        var ng = cg + costs[d];
+        if (ng < gScore[ni]) {
+          gScore[ni] = ng; parent[ni] = ci;
+          push({ i: ni, f: ng + Math.abs(nx - gx) + Math.abs(nz - gz) });
+        }
+      }
+    }
+    return null;
+  },
+  // 拉绳平滑：沿路径尽量直线穿过可通行区，减少折线
+  _pfSmooth: function (u, path) {
+    var pts = [{ x: u.x, z: u.z }].concat(path);
+    var out = [], i = 0;
+    while (i < pts.length - 1) {
+      var j = pts.length - 1;
+      while (j > i && !this._pfClearLine(pts[i].x, pts[i].z, pts[j].x, pts[j].z, u)) j--;
+      // 相邻点直线也不通（贴墙角/被新建筑卡住）时强制前进，否则 i=j 永不推进 → 死循环卡死服务器
+      if (j === i) j = i + 1;
+      out.push(pts[j]);
+      i = j;
+    }
+    return out;
+  },
+  _pfClearLine: function (x0, z0, x1, z1, u) {
+    var d = Math.hypot(x1 - x0, z1 - z0);
+    var steps = Math.max(1, Math.ceil(d / 0.8));
+    for (var i = 1; i < steps; i++) {
+      var t = i / steps;
+      if (this._blocked(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, u)) return false;
+    }
+    return true;
   },
 
   /* ---------- 指令处理 ---------- */
@@ -489,12 +702,12 @@ Simulation.prototype = {
     switch (type) {
       case 'move': {
         var us = ownUnits();
-        us.forEach(function (u) { u.tx = cmd.x; u.tz = cmd.z; u.task = null; u.state = 'move'; u.aimX = u.aimZ = null; self.touch(u); });
+        us.forEach(function (u) { u.tx = cmd.x; u.tz = cmd.z; u.task = null; u.state = 'move'; u.aimX = u.aimZ = u.aimId = null; self._clearPf(u); self.touch(u); });
         break;
       }
       case 'attackMove': {
         ownUnits().forEach(function (u) {
-          u.tx = cmd.x; u.tz = cmd.z; u.task = null; u.state = 'attackMove'; u.aimX = u.aimZ = null; self.touch(u);
+          u.tx = cmd.x; u.tz = cmd.z; u.task = null; u.state = 'attackMove'; u.aimX = u.aimZ = u.aimId = null; self._clearPf(u); self.touch(u);
         });
         break;
       }
@@ -503,7 +716,9 @@ Simulation.prototype = {
         if (!t || !this.isEnemy(pid, t.owner)) break;
         ownUnits().forEach(function (u) {
           u.targetId = cmd.targetId; u.task = null; u.state = 'attack';
-          u.aimX = t.x; u.aimZ = t.z;   // 记录攻击目标点：清完沿途敌人后继续进发
+          u.aimId = cmd.targetId;     // 主攻击目标：沿途临时转火野怪/敌人时不改变主目标点
+          u.aimX = t.x; u.aimZ = t.z; // 记录攻击目标点：清完沿途敌人后继续进发
+          self._clearPf(u);
           self.touch(u);
         });
         break;
@@ -516,7 +731,7 @@ Simulation.prototype = {
         var r = this.entities[cmd.resourceId];
         if (!r || r.kind !== 'resource' || r.amount <= 0) break;
         var farmers = ownUnits().filter(function (u) { return u.type === 'farmer'; });
-        farmers.forEach(function (u) { u.task = { type: 'gather', rid: cmd.resourceId }; u.state = 'toRes'; u.tx = r.x; u.tz = r.z; self.touch(u); });
+        farmers.forEach(function (u) { u.task = { type: 'gather', rid: cmd.resourceId }; u.state = 'toRes'; u.tx = r.x; u.tz = r.z; self._clearPf(u); self.touch(u); });
         break;
       }
       case 'build': {
@@ -585,6 +800,13 @@ Simulation.prototype = {
 
   _canAfford: function (p, cost) {
     return p.gold >= cost.gold && p.food >= (cost.food || 0) && p.wood >= (cost.wood || 0);
+  },
+  // 返回缺失的资源名（'金币'/'粮草'/'木材'）；资源足够返回 null
+  _missingRes: function (p, cost) {
+    if (p.gold < (cost.gold || 0)) return '金币';
+    if (p.food < (cost.food || 0)) return '粮草';
+    if (p.wood < (cost.wood || 0)) return '木材';
+    return null;
   },
   _pay: function (p, cost) {
     p.gold -= cost.gold || 0; p.food -= cost.food || 0; p.wood -= cost.wood || 0;
@@ -667,8 +889,12 @@ Simulation.prototype = {
     if (!t || b.type !== t.from) return;
     if (b.lv < t.reqLv) { this.emit({ type: 'system', text: '⚠️ 需要兵营 Lv.' + t.reqLv, to: p.id }); return; }
     if (b.state === 'construct' || b.state === 'upgrading') return;
-    if (this._armyCount(p) + 1 > this._armyCap(p)) { this.emit({ type: 'system', text: '⚠️ 兵力已达上限', to: p.id }); return; }
-    if (!this._canAfford(p, t.cost)) return;
+    if (this._armyCommitted(p) + 1 > this._armyCap(p)) { this.emit({ type: 'system', text: '⚠️ 兵力已达上限', to: p.id }); return; }
+    var miss = this._missingRes(p, t.cost);
+    if (miss) {
+      this.emit({ type: 'system', text: miss === '粮草' ? '⚠️ 粮草不足，请新建粮田(🌾)或采集麦田' : '⚠️ ' + miss + '不足', to: p.id });
+      return;
+    }
     this._pay(p, t.cost);
     b.queue.push({ type: type, remaining: t.time, total: t.time });
     this.touch(b);
@@ -678,9 +904,13 @@ Simulation.prototype = {
     var b = this.entities[cmd.buildingId];
     if (!b || b.kind !== 'building' || b.owner !== p.id || b.type !== 'townhall') return;
     if (b.state !== 'built') return;
-    if (this._farmerCount(p) + 1 > this._farmerCap(p)) { this.emit({ type: 'system', text: '⚠️ 农民已达上限', to: p.id }); return; }
+    if (this._farmerCommitted(p) + 1 > this._farmerCap(p)) { this.emit({ type: 'system', text: '⚠️ 农民已达上限', to: p.id }); return; }
     var cost = GAME.FARMER.trainCost;
-    if (!this._canAfford(p, cost)) return;
+    var miss = this._missingRes(p, cost);
+    if (miss) {
+      this.emit({ type: 'system', text: miss === '粮草' ? '⚠️ 粮草不足，请新建粮田(🌾)或采集麦田' : '⚠️ ' + miss + '不足', to: p.id });
+      return;
+    }
     this._pay(p, cost);
     b.queue.push({ type: 'farmer', remaining: GAME.FARMER.trainTime, total: GAME.FARMER.trainTime });
     this.touch(b);
@@ -812,32 +1042,59 @@ Simulation.prototype = {
     });
     return n;
   },
+  // 已投入农民 = 已生成的农民 + 主城训练队列中的农民（上限按"投入数"精确校验，防止队列绕过上限）
+  _farmerCommitted: function (p) {
+    var self = this, n = 0;
+    Object.keys(this.entities).forEach(function (id) {
+      var e = self.entities[id];
+      if (!e) return;
+      if (e.kind === 'unit' && e.owner === p.id && e.type === 'farmer') n++;
+      else if (e.kind === 'building' && e.owner === p.id && e.type === 'townhall' && e.queue) {
+        e.queue.forEach(function (q) { if (q.type === 'farmer') n++; });
+      }
+    });
+    return n;
+  },
+  // 已投入兵力 = 已生成的战斗单位 + 兵营训练队列中的战斗单位
+  _armyCommitted: function (p) {
+    var self = this, n = 0;
+    Object.keys(this.entities).forEach(function (id) {
+      var e = self.entities[id];
+      if (!e) return;
+      if (e.kind === 'unit' && e.owner === p.id && e.type !== 'farmer') n++;
+      else if (e.kind === 'building' && e.owner === p.id && e.type === 'barracks' && e.queue) {
+        e.queue.forEach(function (q) { if (q.type !== 'farmer') n++; });
+      }
+    });
+    return n;
+  },
   _farmerCap: function (p) {
     var th = 0, cot = 0, self = this;
     Object.keys(this.entities).forEach(function (id) {
       var b = self.entities[id];
       if (b && b.kind === 'building' && b.owner === p.id && b.state !== 'construct') {
-        if (b.type === 'townhall') th = b.lv;
+        if (b.type === 'townhall') th++;
         if (b.type === 'cottage') cot++;
       }
     });
-    return GAME.FARMER.capBase + th * GAME.FARMER.capPerTownhallLv + cot * GAME.FARMER.capPerCottage;
+    return th * GAME.FARMER.capPerTownhall + cot * GAME.FARMER.capPerCottage;
   },
   _armyCap: function (p) {
     var th = 0, tent = 0, self = this;
     Object.keys(this.entities).forEach(function (id) {
       var b = self.entities[id];
       if (b && b.kind === 'building' && b.owner === p.id && b.state !== 'construct') {
-        if (b.type === 'townhall') th = b.lv;
+        if (b.type === 'townhall') th++;
         if (b.type === 'tent') tent++;
       }
     });
-    return Math.min(GAME.ARMY.maxCap, GAME.ARMY.capBase + th * GAME.ARMY.capPerTownhallLv + tent * GAME.ARMY.capPerTent);
+    return th * GAME.ARMY.capPerTownhall + tent * GAME.ARMY.capPerTent;
   },
 
   /* ---------- 主循环 ---------- */
   update: function (dt) {
     this.tick++;
+    this._pfBudget = 16;   // 每 tick 寻路预算：防大量单位同时卡死时一次性 A* 造成掉帧
     var self = this;
     var ids = Object.keys(this.entities);
 
@@ -1029,8 +1286,8 @@ Simulation.prototype = {
         this.touch(u);
         return;
       }
-      // 记录目标实时位置（目标消失后据此继续推进）
-      if (u.aimX !== undefined && u.aimX !== null) { u.aimX = t.x; u.aimZ = t.z; }
+      // 记录主攻击目标实时位置（目标消失后据此继续推进）；沿途临时转火的野怪/敌人不覆盖主目标点
+      if (u.aimX !== undefined && u.aimX !== null && u.targetId === u.aimId) { u.aimX = t.x; u.aimZ = t.z; }
       var tDef = (t.kind === 'building') ? GAME.BUILDINGS[t.type] : null;
       var tRadius = tDef ? (tDef.hitR || tDef.foot) : 0.7;
       var d = this.dist(u.x, u.z, t.x, t.z) - tRadius;
@@ -1045,10 +1302,11 @@ Simulation.prototype = {
         }
         this.touch(u);
       } else {
-        // 追击过程中检查沿途敌方单位，优先攻击最近的敌人
+        // 追击过程中检查沿途敌方单位，优先攻击更近的敌人；
+        // 不重复转火当前目标（否则会卡在攻击范围外原地不动，部队集结在敌方基地外不进攻）
         if (u.type !== 'farmer') {
           var closer = this._nearestEnemy(u, def.range + 8);
-          if (closer) { u.targetId = closer.id; u.state = 'attack'; this.touch(u); return; }
+          if (closer && closer.id !== u.targetId) { u.targetId = closer.id; u.state = 'attack'; this.touch(u); return; }
         }
         this._moveToward(u, t.x, t.z, def.speed * (u.speedMul || 1), dt, 0.2);
         this.touch(u);
@@ -1056,8 +1314,8 @@ Simulation.prototype = {
       return;
     }
 
-    // 主动索敌（战斗单位）：待命时自动警戒，发现敌方单位 → 朝敌人聚集并攻击
-    if (u.type !== 'farmer' && u.state !== 'move' && u.state !== 'attackMove') {
+    // 主动索敌（战斗单位）：待命/攻击移动时自动警戒，发现敌方单位 → 攻击（攻击移动=边走边打，到点也不干站）
+    if (u.type !== 'farmer' && u.state !== 'move') {
       var enemy = this._nearestEnemy(u, this._sightRange(u));
       if (enemy) { u.targetId = enemy.id; u.state = 'attack'; this.touch(u); return; }
     }
@@ -1395,12 +1653,40 @@ Simulation.prototype = {
       self.touch(e);
     });
   },
+  // 击杀敌方单位/建筑的金钱奖励（按造价比例折算，拆主城重赏）
+  _killBounty: function (e) {
+    if (e.kind === 'unit') {
+      if (e.type === 'hero') return 100;
+      if (e.type === 'farmer') return Math.max(15, Math.floor((GAME.FARMER.trainCost.gold || 0) * 0.5));
+      var tr = GAME.TRAIN[e.type];
+      if (tr && tr.cost && tr.cost.gold) return Math.max(15, Math.floor(tr.cost.gold * 0.5));
+      return 20;
+    }
+    if (e.kind === 'building') {
+      if (e.type === 'townhall') return 250;
+      var bdef = GAME.BUILDINGS[e.type];
+      if (bdef && bdef.costs && bdef.costs.gold) return Math.max(15, Math.floor(bdef.costs.gold * 0.4));
+      return 15;
+    }
+    return 0;
+  },
   _killEntity: function (e, attacker) {
     if (e.kind === 'resource') return;
     if (attacker && attacker.owner !== undefined) {
       var p = this.playerById(attacker.owner);
       if (p) {
         p.kills++;
+        // 击杀敌方单位/建筑 → 金钱奖励（同阵营误伤/野怪击杀不在此列）
+        if (e.owner !== undefined && e.owner !== attacker.owner) {
+          var bounty = this._killBounty(e);
+          if (bounty > 0) {
+            p.gold += bounty;
+            var nm = e.kind === 'unit'
+              ? ((this._unitDef(e.type) || {}).name || e.type)
+              : ((GAME.BUILDINGS[e.type] || {}).name || e.type);
+            this.emit({ type: 'system', text: '⚔️ 击杀敌方「' + nm + '」，获得 ' + bounty + '💰', to: attacker.owner });
+          }
+        }
         // 击杀野怪掉落资源
         if (e.kind === 'monster') {
           var mdef = GAME.MONSTERS[e.type];

@@ -203,6 +203,16 @@ select option { background: #182640; }
 .ai-toggle:hover { background: rgba(255,255,255,0.2); }
 .ai-toggle.on { background: linear-gradient(135deg, #c8a24a, #a8792f); border-color: #e0c878; color: #1a1405; }
 
+/* 主界面 AI 托管快捷开关按钮 */
+.ai-host-btn {
+  pointer-events: auto;
+  height: 34px; padding: 0 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.18);
+  background: rgba(255,255,255,0.08); color: #ffd76a; font-size: 13px; cursor: pointer;
+  transition: all .2s; white-space: nowrap;
+}
+.ai-host-btn:hover { background: rgba(255,255,255,0.2); }
+.ai-host-btn.on { background: linear-gradient(135deg, #c8a24a, #a8792f); border-color: #e0c878; color: #1a1405; }
+
 #ai-panel {
   position: fixed; top: 66px; right: 14px; width: 360px; max-width: 92vw;
   padding: 12px 14px; font-size: 13px; z-index: 50;

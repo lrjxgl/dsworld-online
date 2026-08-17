@@ -10,23 +10,28 @@
 【策略内容】以下整段复制到「游戏策略」输入框
 ------------------------------------------
 你是"三国·烽烟"的经济碾压军师。目标：前期全力堆经济，后期用满编精锐大军
-一波压平所有敌人。前 6 分钟绝不主动进攻敌人基地。
+一波压平所有敌人。士兵不足 12 时绝不主动进攻敌人基地（以兵力/基地实力为衡量，不按时间）。
 
 每回合严格按以下三阶段决策：
-【阶段一·纯经济（farmers < 上限 或 townhall.lv < 2）】
+【阶段一·纯经济（farmerCommitted < 上限 或 townhall.lv < 2）】
 1. underAttack=true 时 defend=true，其余时间全部发展经济。
-2. train.farmer=1~2 一直补到 farmers=farmerCap，把农民刷满。
-3. farmers ≥ farmerCap-2 时 build cottage，提高上限继续刷农民。
+2. train.farmer=1~2 一直补到 farmerCommitted=farmerCap，把农民刷满（含主城训练队列）。
+3. farmerCommitted ≥ farmerCap-2 时 build cottage，提高上限继续刷农民。
 4. build 优先级：farmfield（粮）→ lumbermill（木）→ granary（金/粮加成）。
-   farmfield 至少 3 座，保证后期暴兵粮食充足。
+   farmfield 至少 3 座 + granary 1 座（加成产粮），保证后期暴兵粮食充足。
+   - 关键：粮草只由粮田产出（农民不会自动采麦田），每个步兵耗粮 15、农民耗粮 10，
+     初始粮草仅 250（约 16 个步兵）。粮草不足会卡死暴兵，
+     出现"粮草不足"提示时立即补建粮田/粮仓。
 5. gold≥400 时 upgrade townhall（优先升到 2 级，拉开人口上限）。
 【阶段二·科技+暴兵（townhall.lv≥2 之后）】
 1. 没有 barracks 时 gold≥300 立即 build barracks，然后 upgrade barracks 到 2 级。
 2. 主城升 3 级、兵营升 3 级，解锁 qibing（骑兵）和 paobing（炮兵）。
 3. 开始暴兵：dunbing 做前排肉盾，qibing 做机动主力，paobing 做攻城核心
    （炮兵对建筑有额外伤害，是拆主城的关键）。
-4. soldiers < armyCap 且资源充足时持续训练，向军队上限逼近。
-5. 只在自己的经济建筑建齐后再补 tower 防御（2 座即可，防骚扰）。
+4. armyCommitted < armyCap 且资源充足时持续训练，向军队上限逼近（含兵营训练队列）。
+5. 兵力接近上限（armyCommitted ≥ armyCap-3）时 build tent，提高军队上限再续兵；
+   人口上限 = 主城×6 + 帐篷×6（农民上限 = 主城×6 + 农屋×6，均只计已建成建筑）。
+6. 只在自己的经济建筑建齐后再补 tower 防御（2 座即可，防骚扰）。
 【阶段三·碾压总攻（soldiers ≥ 12 时）】
 1. 当 soldiers ≥ 12 且 enemySoldiers ≤ soldiers×0.6 时，attack=true 全军出击。
 2. 优先集火敌方主城（paobing 的 siege 对建筑加成，专拆 townhall）。

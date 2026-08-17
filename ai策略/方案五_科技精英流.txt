@@ -30,11 +30,15 @@
    - 进攻时与主力同行：soldiers ≥ 6 时即可考虑 attack=true，用英雄+骑兵切割、
      炮兵远程点塔、步兵抗线。
 5.【进攻节奏】
-   - soldiers ≥ 6 且 enemySoldiers ≤ soldiers 时，attack=true，集中火力拆敌方 townhall。
+   - armyCommitted ≥ 6（含兵营训练队列）且 enemySoldiers ≤ armyCommitted 时，attack=true，集中火力拆敌方 townhall。
    - 精英部队损失后补充较贵，因此进攻前先确认我方兵力不低于敌方；
-     若 enemySoldiers > soldiers×1.2，先守家续兵到 8 个以上再打。
-6.【经济建筑】只需少量：farmfield 1~2 座 + lumbermill 1 座保障粮食和木材即可，
+     若 enemySoldiers > armyCommitted×1.2，先守家续兵到 8 个以上再打。
+6.【经济建筑】farmfield 2~3 座 + lumbermill 1 座保障粮食和木材即可，
    其余资源全部投入升级与精兵训练。
+   - 粮草只由粮田产出（农民不会自动采麦田），每个步兵耗粮 15、农民耗粮 10，初始粮草仅 250；
+     粮草不足会卡死训练，出现"粮草不足"提示时优先补建粮田。
+   - 兵力接近上限（armyCommitted ≥ armyCap-3）时 build tent 提高军队上限，避免精英部队被 6/12 上限卡死；
+     农民接近上限时 build cottage。人口上限 = 主城×6 + 农屋/帐篷×6（均只计已建成建筑）。
 7.【后期】精英大军成型（含英雄 ≥10 单位）后，持续攻击，逐座摧毁敌方所有 townhall。
 
 核心思想：少而精。用科技优势+英雄，让每一场小规模团战都稳赢，滚雪球推平敌人。

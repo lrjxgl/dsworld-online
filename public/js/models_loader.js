@@ -43,6 +43,9 @@ window.SG = window.SG || {};
     'models/buildings/wall.js', 'models/buildings/gate.js', 'models/buildings/farmfield.js',
     'models/buildings/granary.js', 'models/buildings/lumbermill.js', 'models/buildings/cottage.js',
     'models/buildings/tent.js', 'models/buildings/gold_mine.js',
+    'models/buildings/shop.js', 'models/buildings/summon_tower.js', 'models/buildings/bridge.js',
+    'models/buildings/armory.js', 'models/buildings/formation.js', 'models/buildings/zoo.js',
+    'models/buildings/portal.js',
     // 植被（森林资源 + 装饰）
     'models/floras/tree.js', 'models/floras/banyan_tree.js', 'models/floras/cherry_tree.js',
     'models/floras/apple_tree.js', 'models/floras/peach_tree.js', 'models/floras/jungle_tree.js',

@@ -249,8 +249,12 @@ window.Input = (function () {
       Net.sendCmd({ type: 'move', unitIds: unitIds, x: hit.rx, z: hit.rz });
       return;
     }
-    // 空地 → 移动（含攻击移动）
-    Net.sendCmd({ type: 'attackMove', unitIds: unitIds, x: pt.x, z: pt.z });
+    // 空地 → 默认纯移动（玩家控制优先，可拉回正在交战的单位）；按住 Alt 再右键 → 攻击移动（沿途自动交战）
+    if (e.altKey) {
+      Net.sendCmd({ type: 'attackMove', unitIds: unitIds, x: pt.x, z: pt.z });
+    } else {
+      Net.sendCmd({ type: 'move', unitIds: unitIds, x: pt.x, z: pt.z });
+    }
   }
 
   /* ---------- 键盘 ---------- */

@@ -29,6 +29,7 @@ window.PlayerAI = (function () {
 
   var settings = null;          // { provider, apiKey, base, model, strategy, on }
   var tickPlayers = [];         // 最近一次 tick 的玩家资源快照
+  var curTick = 0;              // 最近一次 tick 的服务器模拟 tick 数（换算游戏时间/阶段）
   var enabled = false;          // AI 托管是否开启
   var inGame = false;           // 是否在对局中
   var decideTimer = 0;          // 决策周期计时（秒）
@@ -69,8 +70,9 @@ window.PlayerAI = (function () {
   }
 
   // ===== 对战状态更新（main.js 每 tick 调用） =====
-  function updateTick(playersList) {
+  function updateTick(playersList, tickNum) {
     tickPlayers = playersList || [];
+    curTick = tickNum || curTick;
     snapCache = null;
     if (enabled && inGame && !pending) updateDecision();
   }
@@ -78,7 +80,8 @@ window.PlayerAI = (function () {
   // ===== 对局生命周期 =====
   function onGameStart() {
     inGame = true;
-    enabled = !!settings.on;
+    // 不从 settings.on 恢复：以当前开关状态（用户在大厅看到的）为准，
+    // 避免刷新页面后旧持久化状态导致"大厅显示关、进对局却托管"
     snapCache = null;
     decideTimer = 0;
     cmdLog.length = 0;   // 新对局清空指挥命令日志
@@ -110,7 +113,7 @@ window.PlayerAI = (function () {
         id: e.id, k: e.kind, t: e.type, o: e.owner,
         x: Math.round(e.rx), z: Math.round(e.rz),
         hp: Math.round(e.hp || 0), m: e.maxHp || 0,
-        s: e.state || '', lv: e.lv || 1, rally: e.rally
+        s: e.state || '', lv: e.lv || 1, rally: e.rally, qt: e.queueLen || 0
       };
       if (e.kind === 1 && e.owner === me.id) {
         mine.push(item);
@@ -130,6 +133,12 @@ window.PlayerAI = (function () {
 
     var farmers = mine.filter(function (u) { return u.k === 1 && u.t === 'farmer'; });
     var soldiers = mine.filter(function (u) { return u.k === 1 && u.t !== 'farmer'; });
+    // 已投入人口 = 已生成单位 + 训练队列中的单位（与服务器口径一致，防止队列绕过上限）
+    var farmCommitted = farmers.length, armyCommitted = soldiers.length;
+    mine.forEach(function (u) {
+      if (u.k === 2 && u.t === 'townhall') farmCommitted += (u.qt || 0);
+      else if (u.k === 2 && u.t === 'barracks') armyCommitted += (u.qt || 0);
+    });
     var enemyUnits = enemies.filter(function (e) { return e.k === 1; });
     var enemyBldgs = enemies.filter(function (e) { return e.k === 2; });
     var enemyTH = enemyBldgs.filter(function (b) { return b.t === 'townhall'; });
@@ -140,17 +149,25 @@ window.PlayerAI = (function () {
       return e.k === 1 && Math.hypot(e.x - th.x, e.z - th.z) < 35;
     });
 
+    // 游戏时间与阶段（与策略中的"前期/中期/后期"对应，供分阶段策略判断）
+    var gameMin = curTick / GAMEDATA.TICK_RATE / 60;
+    var phase = gameMin < 12 ? '前期' : (gameMin < 25 ? '中期' : '后期');
+
     snapCache = {
       resource: {
         gold: Math.round(me.gold || 0), food: Math.round(me.food || 0), wood: Math.round(me.wood || 0)
       },
+      gameTime: Math.round(gameMin * 10) / 10 + ' 分钟',
+      phase: phase,
       townhall: townhall, barracks: barracks,
       farmers: farmers.length,
-      farmerCap: (townhall ? GAMEDATA.FARMER.capBase + townhall.lv * GAMEDATA.FARMER.capPerTownhallLv : 0) +
-        mine.filter(function (u) { return u.k === 2 && u.t === 'cottage'; }).length * GAMEDATA.FARMER.capPerCottage,
+      farmerCommitted: farmCommitted,
+      farmerCap: (townhall ? GAMEDATA.FARMER.capPerTownhall : 0) +
+        mine.filter(function (u) { return u.k === 2 && u.t === 'cottage' && u.s !== 'construct'; }).length * GAMEDATA.FARMER.capPerCottage,
       soldiers: soldiers.length,
-      armyCap: Math.min(GAMEDATA.ARMY.maxCap, (townhall ? GAMEDATA.ARMY.capBase + townhall.lv * GAMEDATA.ARMY.capPerTownhallLv : 0) +
-        mine.filter(function (u) { return u.k === 2 && u.t === 'tent'; }).length * GAMEDATA.ARMY.capPerTent),
+      armyCommitted: armyCommitted,
+      armyCap: (townhall ? GAMEDATA.ARMY.capPerTownhall : 0) +
+        mine.filter(function (u) { return u.k === 2 && u.t === 'tent' && u.s !== 'construct'; }).length * GAMEDATA.ARMY.capPerTent,
       myBuildings: mine.filter(function (u) { return u.k === 2; }),
       enemyTownhalls: enemyTH.length,
       enemySoldiers: enemyUnits.length,
@@ -277,11 +294,13 @@ window.PlayerAI = (function () {
   function execDefend() {
     var th = findMyBuildings('townhall')[0];
     if (!th) return;
-    // 撤回所有外出作战单位到主城附近
+    // 撤回主城附近的作战单位回防；深入敌方腹地（已投入进攻）的部队留在前线施压，
+    // 避免整个部队在地图上来回空跑。
+    var recallR = Math.max(60, Math.min(160, (window._mapSize || 300) * 0.4));
     var units = myCombatUnits();
     units.forEach(function (u) {
       var d = Math.hypot(u.rx - th.rx, u.rz - th.rz);
-      if (d > 20) Net.sendCmd({ type: 'move', unitIds: [u.id], x: Math.round(th.rx), z: Math.round(th.rz) });
+      if (d > 20 && d <= recallR) Net.sendCmd({ type: 'move', unitIds: [u.id], x: Math.round(th.rx), z: Math.round(th.rz) });
     });
   }
 
@@ -308,13 +327,24 @@ window.PlayerAI = (function () {
     recordCmd(cmd);
     var snap = snapshot();
     var tr = cmd.train || {};
-    if (tr.farmer > 0 && snap) {
-      var fCap = snap.farmerCap;
-      if (snap.farmers < fCap) execTrain('farmer', Math.min(tr.farmer, 4));
+    if (snap) {
+      // 训练硬门槛：按"已投入人口(含训练队列)"校验剩余名额，避免人口满后 AI 仍反复下发训练命令
+      var fRoom = Math.max(0, snap.farmerCap - snap.farmerCommitted);
+      if (tr.farmer > 0 && fRoom > 0) execTrain('farmer', Math.min(tr.farmer, fRoom, 4));
+      var aRoom = Math.max(0, snap.armyCap - snap.armyCommitted);
+      ['dunbing', 'gongbing', 'qiangbing', 'qibing', 'paobing'].forEach(function (k) {
+        if (tr[k] > 0 && aRoom > 0) {
+          var n = Math.min(tr[k], aRoom, 4);
+          execTrain(k, n);
+          aRoom -= n;
+        }
+      });
+    } else {
+      if (tr.farmer > 0) execTrain('farmer', Math.min(tr.farmer, 4));
+      ['dunbing', 'gongbing', 'qiangbing', 'qibing', 'paobing'].forEach(function (k) {
+        if (tr[k] > 0) execTrain(k, Math.min(tr[k], 4));
+      });
     }
-    ['dunbing', 'gongbing', 'qiangbing', 'qibing', 'paobing'].forEach(function (k) {
-      if (tr[k] > 0) execTrain(k, Math.min(tr[k], 4));
-    });
     // 建造
     (cmd.build || []).forEach(function (key) {
       var th = findMyBuildings('townhall')[0];
@@ -331,8 +361,9 @@ window.PlayerAI = (function () {
         }
       }
     }
-    // 进攻 / 防守
-    if (cmd.defend) execDefend();
+    // 进攻 / 防守：仅当基地真正被攻击时才撤回防守；否则执行进攻/清野。
+    // （避免模型频繁输出 defend 导致部队在进攻途中被反复召回、遇到敌人就撤退）
+    if (snap && snap.underAttack) execDefend();
     else if (cmd.attack) execAttack();
   }
 
@@ -340,39 +371,49 @@ window.PlayerAI = (function () {
   function systemPrompt(strategyText) {
     var lines = [
       '你是一个即时战略(RTS)游戏"三国·烽烟"中，一位玩家的AI军师。',
-      '你的目标是：发展经济、训练军队、摧毁所有敌人的主城，同时保护自己的主城不被摧毁。',
-      '你每个决策周期会收到一次"战场状态快照"，请输出下一步要执行的"指挥指令"。',
+      '你的唯一职责：严格执行下方【玩家的游戏策略】，帮玩家赢得游戏。',
       '',
-      '可用建筑（建造需要农民在基地附近，会自动寻找空位）：',
+      '★★★★★【玩家的游戏策略】（最高优先级指令，必须逐条严格执行）★★★★★',
+      strategyText || '（未填写策略，请按通用稳健玩法决策）',
+      '',
+      '---------------------- 战场快照字段说明 ----------------------',
+      '你每回合会收到"当前战场状态"JSON，关键字段：',
+      '  gameTime 当前游戏时间(分钟)；phase 当前阶段(前期<12分钟/中期<25分钟/后期)；',
+      '  resource:{gold,food,wood} 我方资源；farmers/farmerCommitted/farmerCap 农民数/含训练队列的投入数/上限；soldiers/armyCommitted/armyCap 兵力/含训练队列的投入数/上限；',
+      '  townhall/barracks 我方对应建筑(含lv,hp)；myBuildings 我方建筑列表(含type,lv)；',
+      '  enemyTownhalls 敌方主城数；enemySoldiers 敌方兵力；enemyBuildings 敌方建筑数；',
+      '  monsters 野怪数；underAttack 基地是否正被攻击；heroAlive 英雄是否存活。',
+      '注意：游戏时间与阶段是重要的决策依据。策略中针对"前期/中期/后期"的要求，必须匹配当前 phase 执行。',
+      '',
+      '---------------------- 通用能力与规则 ----------------------',
+      '可用建筑（建造需农民在基地附近，会自动找空位）：',
       '  townhall主城(升级提高人口上限)、barracks兵营(训练士兵)、tower防御塔、',
-      '  farmfield粮田(产粮)、granary粮仓(金币/粮草加成)、lumbermill伐木场(木材加成)、',
+      '  farmfield粮田(产粮)、granary粮仓(金/粮加成)、lumbermill伐木场(木加成)、',
       '  cottage农屋(提高农民上限)、tent帐篷(提高军队上限)。',
-      '兵营训练：dunbing步兵/reqLv1、gongbing弓兵/reqLv2、qiangbing枪兵/reqLv2、qibing骑兵/reqLv3、paobing炮兵/reqLv3。',
-      '农民在 townhall 训练（trainFarmer）。资源由空闲农民自动采集。',
+      '兵营训练：dunbing步兵/1级、gongbing弓兵/2级、qiangbing枪兵/2级、qibing骑兵/3级、paobing炮兵/3级。',
+      '农民在 townhall 训练，成本很低(40金/10粮/5木)；资源由空闲农民自动采集。',
       '',
       '输出必须是一个合法 JSON 对象，不要任何其他文字、markdown代码块或注释。',
-      '即使无事可做也必须输出完整 JSON：{"train":{},"build":[],"upgrade":null,"attack":false,"defend":false}',
       'JSON 字段说明：',
       '  "train": { "farmer": 数量, "dunbing": 数量, "gongbing": 数量, "qiangbing": 数量, "qibing": 数量, "paobing": 数量 }',
-      '     —— 本周期要训练的单位数量（0或省略表示不训练）',
       '  "build": ["barracks","cottage","tower","farmfield","granary","lumbermill","tent"]',
-      '     —— 要建造的建筑key数组（无需建则为空数组[]）',
       '  "upgrade": "townhall" | "barracks" | "tower" | "farmfield" | null',
-      '     —— 要升级的建筑key（无需升级则为null）',
-      '  "attack": true | false',
-      '     —— 是否派军队主动进攻敌人/清剿野怪',
-      '  "defend": true | false',
-      '     —— 是否撤回部队防守基地（被攻击时优先）',
+      '  "attack": true|false  是否派军队主动进攻敌人/清剿野怪',
+      '  "defend": true|false  是否撤回部队防守基地',
       '',
-      '【重要规则】',
-      '- underAttack=true（基地正被攻击）时，必须 defend=true，不要 attack。',
-      '- 农民达到 farmerCap 上限时不要再训练农民。',
-      '- 士兵达到 armyCap 上限时不要再训练士兵。',
-      '- 前期优先经济（训练农民/建农屋），尽快出兵营训练士兵。',
-      '- 兵力充足时进攻敌方主城；兵力不足时先清剿野怪拿资源练级。',
-      '- 敌我资源、兵力、建筑数量仅供参考，结合策略合理决策。'
+      '【铁律】',
+      '- 你的策略（★★★★★部分）是最优先级，与下面通用规则冲突时，一律以策略为准。',
+      '- 每回合必须给出至少一个【有效动作】。输出空指令({"train":{},"build":[],"upgrade":null,"attack":false,"defend":false})属于严重失职，将被系统立即否决。',
+      '- 资源暂时不足时，也要给出当前阶段最该做的最低成本动作，例如：',
+      '  农民没满就训练农民(成本极低)；没兵营且金木足够就建造兵营；有兵营就训练步兵攒兵；',
+      '  兵力≥6 就 attack 清野/进攻。不要因为"暂时没资源"就维持现状。',
+      '- 严禁连续输出空指令或"维持现状"；本回合必须持续推进玩家策略。',
+      '- underAttack=true（基地正被攻击）时优先 defend。',
+      '- 农民达到 farmerCap、士兵达到 armyCap 上限时（含训练队列中的单位，即 farmerCommitted/armyCommitted 已满）不要再训练对应单位。',
+      '',
+      '示例（你返回的必须是这种非空 JSON）：',
+      '{"train":{"farmer":2,"dunbing":1},"build":["cottage"],"upgrade":null,"attack":false,"defend":false}'
     ];
-    lines.push('', '【玩家的游戏策略】（必须严格遵守）', strategyText || '（未填写，请按通用稳健玩法决策）');
     return lines.join('\n');
   }
 
@@ -391,12 +432,13 @@ window.PlayerAI = (function () {
     var body = {
       model: s.model || 'deepseek-chat',
       messages: messages,
-      temperature: 0.3,
-      max_tokens: 4000,
-      stream: false
+      temperature: s.temperature,
+      max_tokens: 10000,
+      stream: false,
+      // 所有服务商统一：要求 JSON 输出 + 关闭思考模式（加快响应，避免 reasoning_content 干扰）
+      response_format: { type: 'json_object' },
+      thinking: { type: 'disabled' }
     };
-    // 兼容 json_mode（DeepSeek 支持）
-    if (s.provider === 'deepseek') body.response_format = { type: 'json_object' };
 
     return fetch(base + '/chat/completions', {
       method: 'POST',
@@ -440,6 +482,65 @@ window.PlayerAI = (function () {
     };
   }
 
+  // 判断指令是否"空指令"（无任何有效动作）
+  function isEmptyCommand(cmd) {
+    if (!cmd) return true;
+    var tr = cmd.train || {};
+    var hasTrain = Object.keys(tr).some(function (k) { return tr[k] > 0; });
+    return !hasTrain && !(cmd.build && cmd.build.length) && !cmd.upgrade && !cmd.attack && !cmd.defend;
+  }
+
+  // 当模型连续输出空指令时，依据快照做最小化自动决策兜底，保证 AI 持续行动（避免"维持现状"刷屏）
+  // 采用"优先经济→补兵营→练兵→补人口/经济建筑→兵力足够则进攻"的稳健节奏，且保证指令永远非空。
+  function fallbackCommand(snap) {
+    var cmd = { train: {}, build: [], upgrade: null, attack: false, defend: false };
+    if (!snap) return cmd;
+    var r = snap.resource || {};
+    var gold = r.gold || 0, food = r.food || 0, wood = r.wood || 0;
+    function afford(c) { return (!c.gold || gold >= c.gold) && (!c.food || food >= c.food) && (!c.wood || wood >= c.wood); }
+    function hasBld(t) { return snap.myBuildings.some(function (b) { return b.t === t; }); }
+
+    // 1. 基地受袭 → 防守（最高优先）
+    if (snap.underAttack) cmd.defend = true;
+
+    // 2. 经济：补农民（成本最低、回报最高，优先于其他）
+    if (snap.farmerCommitted < snap.farmerCap && afford(GAMEDATA.FARMER.trainCost)) {
+      cmd.train.farmer = Math.min(2, snap.farmerCap - snap.farmerCommitted);
+    }
+
+    // 3. 缺兵营建兵营
+    if (!snap.barracks && afford({ gold: GAMEDATA.BUILDINGS.barracks.costs.gold, wood: GAMEDATA.BUILDINGS.barracks.costs.wood })) {
+      cmd.build.push('barracks');
+    }
+
+    // 4. 有兵营则训练步兵攒兵（人口未满）
+    if (snap.barracks && snap.armyCommitted < snap.armyCap && afford(GAMEDATA.TRAIN.dunbing.cost)) {
+      cmd.train.dunbing = Math.min(2, snap.armyCap - snap.armyCommitted);
+    }
+
+    // 5. 关键人口/经济建筑（各一座即可，避免刷屏重复建造）
+    if (!hasBld('cottage') && afford(GAMEDATA.BUILDINGS.cottage.costs)) cmd.build.push('cottage');
+    if (!hasBld('tent') && afford(GAMEDATA.BUILDINGS.tent.costs)) cmd.build.push('tent');
+    if (!hasBld('farmfield') && afford(GAMEDATA.BUILDINGS.farmfield.costs)) cmd.build.push('farmfield');
+    if (!hasBld('lumbermill') && afford(GAMEDATA.BUILDINGS.lumbermill.costs)) cmd.build.push('lumbermill');
+
+    // 6. 兵力足够 → 主动进攻/清野
+    if (snap.soldiers >= 6 && (snap.enemyTownhalls > 0 || snap.monsters > 0)) cmd.attack = true;
+
+    // 7. 兜底：即使资源紧张也给出最低成本动作，保证指令非空（避免"维持现状"刷屏）
+    if (isEmptyCommand(cmd)) {
+      if (snap.farmerCommitted < snap.farmerCap) cmd.train.farmer = 1;                       // 农民永远值得训练
+      else if (snap.barracks && snap.armyCommitted < snap.armyCap) cmd.train.dunbing = 1;
+      else if (!hasBld('tent')) cmd.build.push('tent');
+      else if (!hasBld('cottage')) cmd.build.push('cottage');
+      else if (!hasBld('farmfield')) cmd.build.push('farmfield');
+      else if (!hasBld('lumbermill')) cmd.build.push('lumbermill');
+      else if (snap.soldiers > 0) cmd.attack = true;                                  // 至少有兵就出动
+      else cmd.train.farmer = 1;                                                      // 最终保底
+    }
+    return cmd;
+  }
+
   function updateDecision() {
     if (!enabled || !inGame) return;
     if (pending) return;
@@ -453,6 +554,7 @@ window.PlayerAI = (function () {
       pending = false;
       if (cmd) {
         lastStatus = { ok: true, error: null, time: Date.now(), count: (lastStatus.count || 0) + 1 };
+        if (isEmptyCommand(cmd)) cmd = fallbackCommand(snap);   // 空指令 → 自动兜底，保证持续行动
         execCommand(cmd);
       } else {
         lastStatus = { ok: false, error: 'AI 返回无法解析的指令', time: Date.now(), count: lastStatus.count || 0 };

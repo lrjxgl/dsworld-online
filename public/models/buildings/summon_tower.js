@@ -60,3 +60,16 @@ SG.BUILDING_MODELS.register({
     return buildSummonTowerBldg(opts.lv || 1);
   }
 });
+
+// 与 single 版本一致的建筑 key：'summon'（召唤塔）
+SG.BUILDING_MODELS.register({
+  id: 'summon',
+  name: '召唤塔',
+  category: '建筑设施',
+  description: '神秘法阵塔，复活英雄',
+  flat: false,
+  fn: function(opts) {
+    opts = opts || {};
+    return buildSummonTowerBldg(opts.lv || 1);
+  }
+});

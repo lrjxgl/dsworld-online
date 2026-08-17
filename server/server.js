@@ -116,6 +116,7 @@ function createRoom(ws, name, maxPlayers, ptype) {
 function joinRoom(ws, socketState, roomId, ptype, isCreator) {
   const r = findRoom(roomId);
   if (!r) { send(ws, { type: 'error', text: '房间不存在' }); return; }
+  if (socketState.roomId === roomId) { send(ws, { type: 'error', text: '你已在房间中' }); return; }
   if (r.started) { send(ws, { type: 'error', text: '房间对战中，暂不能加入' }); return; }
   if (r.players.length >= r.maxPlayers) { send(ws, { type: 'error', text: '房间人数已满' }); return; }
 

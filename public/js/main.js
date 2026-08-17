@@ -80,7 +80,7 @@
         events: msg.events,
         players: msg.players
       });
-      PlayerAI.updateTick(msg.players);
+      PlayerAI.updateTick(msg.players, msg.t);
       if (msg.players) UI.updateHUD(msg.players);
       if (msg.over) { /* gameover 由事件处理 */ }
     });

@@ -78,9 +78,8 @@
       buildRate: 9,              // 每秒建造进度
       trainCost: { gold: 40, food: 10, wood: 5 },
       trainTime: 5,
-      capBase: 5,                // 基础农民上限
-      capPerTownhallLv: 3,       // 主城每级 +上限
-      capPerCottage: 4           // 每座农屋 +上限
+      capPerTownhall: 6,         // 每座主城 +6 农民上限
+      capPerCottage: 6           // 每座农屋 +6 农民上限
     },
 
     // ===== 战斗单位 =====
@@ -167,6 +166,34 @@
         name: '帐篷', icon: '⛺', hp: 280, foot: 1.8, hitR: 1.8, buildTime: 4,
         costs: { gold: 60, wood: 20 }, unlimited: true,
         popPerTent: 6
+      },
+      shop: {
+        name: '商城', icon: '🏪', hp: 480, foot: 2.2, hitR: 2.0, buildTime: 10,
+        costs: { gold: 140, wood: 50 }
+      },
+      summon: {
+        name: '召唤塔', icon: '🔮', hp: 520, foot: 2.2, hitR: 2.0, buildTime: 14,
+        costs: { gold: 200, wood: 70 }
+      },
+      bridge: {
+        name: '桥梁', icon: '🌉', hp: 500, foot: 4.5, hitR: 2.4, buildTime: 8,
+        costs: { gold: 100, wood: 60 }
+      },
+      armory: {
+        name: '武器库', icon: '⚒️', hp: 560, foot: 2.2, hitR: 2.0, buildTime: 16,
+        costs: { gold: 200, wood: 80 }
+      },
+      formation: {
+        name: '阵法', icon: '🌀', hp: 460, foot: 2.2, hitR: 2.0, buildTime: 12,
+        costs: { gold: 180, wood: 70 }
+      },
+      zoo: {
+        name: '动物园', icon: '🦁', hp: 520, foot: 2.5, hitR: 2.2, buildTime: 16,
+        costs: { gold: 220, wood: 120 }
+      },
+      portal: {
+        name: '传送阵', icon: '🌀', hp: 460, foot: 2.0, hitR: 1.8, buildTime: 12,
+        costs: { gold: 160, wood: 60 }
       }
     },
 
@@ -181,10 +208,8 @@
 
     // ===== 军队人口 =====
     ARMY: {
-      capBase: 18,
-      capPerTownhallLv: 12,
-      capPerTent: 6,
-      maxCap: 300
+      capPerTownhall: 6,         // 每座主城 +6 士兵上限
+      capPerTent: 6              // 每座帐篷 +6 士兵上限
     },
 
     // ===== 资源点（世界资源） =====

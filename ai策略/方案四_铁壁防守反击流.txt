@@ -21,12 +21,17 @@
      至少 2 座，布在基地周边。
    - 有余力时在塔旁补 wall/gate，形成纵深，让敌人推进时先吃塔的伤害。
 3.【经济稳进】
-   - train.farmer 稳步补到上限（farmers → farmerCap），farmfield 至少 2 座保障粮食。
+   - train.farmer 稳步补到上限（farmerCommitted → farmerCap，含主城训练队列），farmfield 至少 3 座保障粮食：
+     粮草只由粮田产出（农民不会自动采麦田），每个步兵耗粮 15，初始粮草仅 250（约 16 个步兵），
+     粮草不足会卡死训练，出现"粮草不足"提示时立即补建粮田。
+   - 农民接近上限（farmerCommitted ≥ farmerCap-2）时 build cottage 提高上限，保证防守经济不断。
    - gold≥400 时 upgrade townhall，提高上限、强化主城与塔。
 4.【暴兵·以攻为守的资本】
    - 有 tower 防线后开始攒兵：dunbing 做肉盾 + gongbing 做远程输出（兵营升 2 级）。
    - 后期补 qibing 骑兵和 paobing 炮兵（炮兵 siege 对建筑加成，用于反推拆主城）。
-   - soldiers < armyCap 且资源充足时持续训练。
+   - armyCommitted < armyCap 且资源充足时持续训练（含兵营训练队列）。
+   - 兵力接近上限（armyCommitted ≥ armyCap-3）时 build tent 提高军队上限再续兵；
+     人口上限 = 主城×6 + 帐篷×6（农民上限 = 主城×6 + 农屋×6，均只计已建成建筑）。
 5.【反攻时机·以逸待劳】
    - 只有同时满足以下两条才 attack=true：
      a) soldiers ≥ 12；b) enemySoldiers ≤ soldiers×0.5（我方兵力碾压敌方）。

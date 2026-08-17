@@ -47,6 +47,7 @@ window.UI = (function () {
 
     // AI 托管
     $('btn-ai-toggle').addEventListener('click', toggleAIPanel);
+    $('btn-ai-host').addEventListener('click', toggleAI);
     $('btn-ai-lobby').addEventListener('click', toggleAIPanel);
     $('ai-close').addEventListener('click', function () { $('ai-panel').classList.add('hidden'); });
     $('ai-provider').addEventListener('change', onAIProviderChange);
@@ -55,6 +56,7 @@ window.UI = (function () {
     // AI 指挥命令面板（对局内）
     $('ai-cmd-close').addEventListener('click', function () { $('ai-cmd-panel').classList.add('hidden'); stopCmdRefresh(); });
     PlayerAI.loadSettings();
+    refreshAIHostBtn();
   }
 
   /* ================= AI 托管 ================= */
@@ -102,6 +104,7 @@ window.UI = (function () {
     $('ai-key').value = s.apiKey || '';
     $('ai-base').value = s.base || '';
     $('ai-model').value = s.model || '';
+    $('ai-temp').value = (typeof s.temperature === 'number') ? s.temperature : 0.2;
     $('ai-strategy').value = s.strategy || '';
     onAIProviderChange();
     refreshAIStatus();
@@ -125,6 +128,7 @@ window.UI = (function () {
       base: $('ai-base').value.trim(),
       model: $('ai-model').value.trim(),
       strategy: $('ai-strategy').value.trim(),
+      temperature: Math.min(2, Math.max(0, parseFloat($('ai-temp').value) || 0.2)),
       on: PlayerAI.isEnabled()
     });
     toast(PlayerAI.isConfigured() ? '✅ AI 设置已保存' : '⚠️ 请填写 API Key');
@@ -138,8 +142,17 @@ window.UI = (function () {
     }
     PlayerAI.setEnabled(next);
     $('btn-ai-toggle').classList.toggle('on', next);
+    refreshAIHostBtn();
     toast(next ? '🤖 AI 托管已开启' : '🤖 AI 托管已关闭');
     refreshAIStatus();
+  }
+  // 主界面 AI 托管快捷按钮状态
+  function refreshAIHostBtn() {
+    var b = $('btn-ai-host');
+    if (!b) return;
+    var on = PlayerAI.isEnabled();
+    b.classList.toggle('on', on);
+    b.textContent = on ? '🤖 托管中' : '🤖 AI托管';
   }
   function refreshAIStatus() {
     var s = PlayerAI.getSettings();
@@ -161,6 +174,8 @@ window.UI = (function () {
       ce.textContent = txt;
       ce.className = 'ai-cmd-status' + (PlayerAI.isEnabled() ? (st.ok === false ? ' err' : ' on') : '');
     }
+    // 同步更新主界面 AI 托管快捷按钮
+    refreshAIHostBtn();
   }
 
   function doLogin() {
@@ -187,11 +202,13 @@ window.UI = (function () {
     rooms = list || [];
     var el = $('room-list');
     if (!rooms.length) { el.innerHTML = '<p class="room-empty">暂无房间，点击「创建房间」开战</p>'; return; }
+    var inRoomId = roomDetail ? roomDetail.roomId : null;
     el.innerHTML = rooms.map(function (r) {
+      var inMe = r.id === inRoomId;
       return '<div class="room-item">' +
         '<div><div class="ri-name">' + esc(r.name) + '</div>' +
         '<div class="ri-meta">' + r.playerCount + '/' + r.maxPlayers + ' 人 · ' + (r.started ? '对战中' : ('房主 ' + esc(r.hostName))) + ' · ' + ptypeLabel(r.ptype) + '</div></div>' +
-        '<button class="btn sm" data-join="' + r.id + '" ' + (r.started ? 'disabled' : '') + '>加入</button></div>';
+        '<button class="btn sm" data-join="' + r.id + '" ' + ((r.started || inMe) ? 'disabled' : '') + '>' + (inMe ? '已在房间中' : '加入') + '</button></div>';
     }).join('');
     el.querySelectorAll('[data-join]').forEach(function (b) {
       b.addEventListener('click', function () { Net.joinRoom(b.getAttribute('data-join'), myPtype()); });
@@ -232,7 +249,7 @@ window.UI = (function () {
 
   /* ---------- 对局 HUD ---------- */
   function showGame() { inGame = true; $('lobby-screen').classList.add('hidden'); $('hud').classList.remove('hidden'); }
-  function showLobby() { inGame = false; stopCmdRefresh(); $('ai-cmd-panel').classList.add('hidden'); $('hud').classList.add('hidden'); $('lobby-screen').classList.remove('hidden'); }
+  function showLobby() { inGame = false; stopCmdRefresh(); $('ai-cmd-panel').classList.add('hidden'); $('hud').classList.add('hidden'); $('lobby-screen').classList.remove('hidden'); refreshAIHostBtn(); }
 
   function updateHUD(playersList) {
     var me = null;
@@ -242,20 +259,24 @@ window.UI = (function () {
     $('res-food').textContent = me.food;
     $('res-wood').textContent = me.wood;
 
-    // 人口
+    // 人口（士兵/农民 = 已生成 + 训练队列中；上限 = 主城*6+农屋/帐篷*6，与服务器口径一致，仅统计已建成建筑）
     var farm = 0, farmCap = 0, army = 0, armyCap = 0;
     Object.keys(Game.allEntities()).forEach(function (id) {
       var e = Game.allEntities()[id];
       if (!e || e.owner !== me.id || e.kind === 4) return;
       if (e.kind === 1) { if (e.type === 'farmer') farm++; else army++; }
       if (e.kind === 2) {
-        if (e.type === 'townhall') { farmCap += GAMEDATA.FARMER.capBase + e.lv * GAMEDATA.FARMER.capPerTownhallLv; armyCap += GAMEDATA.ARMY.capBase + e.lv * GAMEDATA.ARMY.capPerTownhallLv; }
-        if (e.type === 'cottage') farmCap += GAMEDATA.FARMER.capPerCottage;
-        if (e.type === 'tent') armyCap += GAMEDATA.ARMY.capPerTent;
+        if (e.type === 'townhall') {
+          if (e.state !== 'construct') { farmCap += GAMEDATA.FARMER.capPerTownhall; armyCap += GAMEDATA.ARMY.capPerTownhall; }
+          if (e.queueLen) farm += e.queueLen;                    // 主城队列 = 农民
+        }
+        if (e.type === 'cottage' && e.state !== 'construct') farmCap += GAMEDATA.FARMER.capPerCottage;
+        if (e.type === 'tent' && e.state !== 'construct') armyCap += GAMEDATA.ARMY.capPerTent;
+        if (e.type === 'barracks' && e.queueLen) army += e.queueLen;   // 兵营队列 = 战斗单位
       }
     });
     $('res-farm').textContent = farm; $('res-farm-cap').textContent = farmCap;
-    $('res-army').textContent = army; $('res-army-cap').textContent = Math.min(GAMEDATA.ARMY.maxCap, armyCap);
+    $('res-army').textContent = army; $('res-army-cap').textContent = armyCap;
 
     // 玩家状态
     var players = Game.getPlayers();

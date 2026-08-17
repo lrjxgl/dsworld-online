@@ -16,15 +16,19 @@
 1.【防守最高优先级】underAttack=true 时，必须输出 defend=true，绝不能 attack；
    同时若 gold、wood 充足（gold≥200 且 wood≥80），在 base 附近补建 tower 防御塔。
 2.【经济发展·前期核心】
-   - farmers < farmerCap 且 gold≥100 时，持续 train.farmer=1~2，把农民养满上限。
-   - 当 farmers ≥ farmerCap-2 且 gold≥100 时，build cottage 提高农民上限，再继续训练农民。
+   - farmerCommitted < farmerCap 且 gold≥100 时，持续 train.farmer=1~2，把农民养满上限
+     （farmerCommitted=已生成农民+主城训练队列中的农民，含队列，不要只数场上的）。
+   - 当 farmerCommitted ≥ farmerCap-2 且 gold≥100 时，build cottage（农屋）提高农民上限，再继续训练农民。
    - 农民会自动采集资源，不要派士兵去采资源。
 3.【军事建设】
    - 尽早 build barracks（gold≥300 且 wood≥100 时优先），没有兵营就永远没有兵。
    - 农民满员后开始攒兵：先 train dunbing（步兵，最便宜最肉）做前排主力；
      步兵 ≥6 后再混入 gongbing（弓兵，远程）提高输出。
-   - soldiers < armyCap 且资源充足（gold≥80 且 food≥25）时持续训练，不要攒资源不用。
+   - armyCommitted < armyCap 且资源充足（gold≥80 且 food≥25）时持续训练，不要攒资源不用。
+   - 兵力接近上限（armyCommitted ≥ armyCap-3）时 build tent（帐篷）提高军队上限，再继续暴兵。
 4.【升级节奏】
+   - 人口上限公式：农民上限 = 主城×6 + 农屋×6；军队上限 = 主城×6 + 帐篷×6（仅统计已建成建筑）。
+     缺人口就补 cottage/tent，别让上限卡死训练。
    - gold≥400 时优先 upgrade townhall，提高农民/军队上限，并强化主城。
    - 兵营升到 2 级后可出 gongbing；兵力结构保持约 60% 近战（dunbing）+ 40% 远程（gongbing）。
 5.【进攻时机·不冒进】
@@ -32,9 +36,11 @@
    - soldiers < 6 时，若 monsters ≥ 1，可 attack=true 清野练级拿资源。
    - 兵力不足时绝不主动攻打敌方基地，避免白送。
 6.【经济建筑】build 优先级：farmfield（产粮）> lumbermill（产木）> granary（金/粮加成）；
-   粮田至少 2 座保证食物，否则士兵训练会被卡住。
+   粮田至少 3 座保证食物供给。
+   - 关键：粮草只由粮田产出（农民不会自动去采麦田），而每个步兵耗粮 15、农民耗粮 10，
+     初始粮草仅 250（只够约 16 个步兵）。粮草不足会卡死士兵训练。
+   - 训练被"粮草不足"提示卡住时，立即补建粮田，不要一味出兵。
 7.【英雄】heroAlive=true 时保护英雄；被集火或血量偏低时 defend 拉回基地。
 8.【资源不闲置】gold>200 且 food>30 时优先训练或升级，不要让资源大量堆积。
 
-记住：只有输出合法 JSON 指令才能执行，如无动作也必须输出空指令。
-==================================================
+ 
